@@ -54,6 +54,42 @@ jobs:
       - if: runner.os != 'Windows'
         run: sh scripts/ci/test-launcher.sh
 
+  rootless:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - run: docker build -f Dockerfile.report -t health-report:rootless . && docker save health-report:rootless -o "$RUNNER_TEMP/report.tar"
+      - name: Start an isolated rootless Docker daemon
+        run: |
+          if ! command -v dockerd-rootless-setuptool.sh; then
+            sudo install -d -m 0755 /etc/apt/keyrings
+            curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo tee /etc/apt/keyrings/hr-docker.asc >/dev/null
+            echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/hr-docker.asc] https://download.docker.com/linux/ubuntu jammy stable" | sudo tee /etc/apt/sources.list.d/hr-docker.list
+          fi
+          sudo apt-get update
+          sudo apt-get install -y uidmap slirp4netns
+          if ! command -v dockerd-rootless-setuptool.sh; then
+            apt-get download docker-ce-rootless-extras
+            dpkg-deb -x docker-ce-rootless-extras*.deb "$RUNNER_TEMP/extras"
+            export PATH="$RUNNER_TEMP/extras/usr/bin:$PATH"
+          fi
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          export DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock"
+          dockerd-rootless.sh --host="$DOCKER_HOST" >"$RUNNER_TEMP/daemon.log" 2>&1 &
+          daemon=$!
+          trap 'kill "$daemon" 2>/dev/null || true' EXIT
+          for i in {1..45}; do
+            docker info >/dev/null 2>&1 && break
+            kill -0 "$daemon" 2>/dev/null || break
+            sleep 1
+          done
+          docker info --format '{{json .SecurityOptions}}' | grep -q rootless || { tail -80 "$RUNNER_TEMP/daemon.log"; exit 1; }
+          docker load -i "$RUNNER_TEMP/report.tar"
+          opts=(--rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:mode=1777 -v health-ci:/results)
+          docker run "${opts[@]}" health-report:rootless generate --all
+          docker run "${opts[@]}" health-report:rootless verify
+
   container:
     needs: fast
     strategy:
@@ -67,26 +103,6 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - name: Start an isolated rootless Docker daemon
-        if: matrix.arch == 'amd64'
-        run: |
-          if ! command -v dockerd-rootless-setuptool.sh; then
-            sudo install -d -m 0755 /etc/apt/keyrings
-            curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo tee /etc/apt/keyrings/hr-docker.asc >/dev/null
-            echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/hr-docker.asc] https://download.docker.com/linux/ubuntu jammy stable" | sudo tee /etc/apt/sources.list.d/hr-docker.list
-          fi
-          sudo apt-get update
-          sudo apt-get install -y uidmap slirp4netns
-          if ! command -v dockerd-rootless-setuptool.sh; then
-            apt-get download docker-ce-rootless-extras
-            dpkg-deb -x docker-ce-rootless-extras*.deb "$RUNNER_TEMP/extras"
-            export PATH="$RUNNER_TEMP/extras/usr/bin:$PATH"
-            echo "$RUNNER_TEMP/extras/usr/bin" >> "$GITHUB_PATH"
-          fi
-          dockerd-rootless-setuptool.sh install --force
-          echo "DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock" >> "$GITHUB_ENV"
-      - run: docker info --format '{{json .SecurityOptions}}' | grep -q rootless
-        if: matrix.arch == 'amd64'
       - run: docker compose config -q
       - run: docker build --file Dockerfile.report --tag health-report:reports-ci .
       - name: Check uncompressed bytes and run without network or privileges
