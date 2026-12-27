@@ -92,7 +92,9 @@ jobs:
           # profile. Only this offline namespace omits the extra AppArmor layer.
           # Native packaging jobs and the desktop service keep Docker's defaults.
           opts=(--rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:mode=1777 -v health-ci:/results)
-          if [[ ! -r /sys/kernel/security/apparmor/profiles ]]; then
+          if ! docker run "${opts[@]}" --entrypoint true health-report:rootless 2>"$RUNNER_TEMP/probe.log"; then
+            cat "$RUNNER_TEMP/probe.log"
+            grep -Fq 'open /sys/kernel/security/apparmor/profiles: permission denied' "$RUNNER_TEMP/probe.log" || exit 1
             opts+=(--security-opt apparmor=unconfined)
           fi
           docker run "${opts[@]}" health-report:rootless generate --all
