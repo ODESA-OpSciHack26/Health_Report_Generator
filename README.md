@@ -15,8 +15,9 @@ See [installation](docs/installation.md) for operating-system permissions, stora
 ### Build from source
 
 ```sh
-git clone --branch design/v3 https://github.com/ODESA-OpSciHack26/Health_Report_Generator.git
+git clone https://github.com/ODESA-OpSciHack26/Health_Report_Generator.git
 cd Health_Report_Generator
+git switch design/v3
 docker compose up --build -d
 docker compose logs -f report
 ```
