@@ -41,24 +41,58 @@ jobs:
       - name: Scan history for committed secrets (pinned gitleaks)
         run: bash scripts/ci/secret_scan.sh .
 
+  desktop:
+    strategy:
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - if: runner.os == 'Windows'
+        shell: powershell
+        run: ./scripts/ci/test-launcher.ps1
+      - if: runner.os != 'Windows'
+        run: sh scripts/ci/test-launcher.sh
+
   container:
     needs: fast
-    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Start an isolated rootless Docker daemon
+        if: matrix.arch == 'amd64'
         run: |
+          if ! command -v dockerd-rootless-setuptool.sh; then
+            sudo install -d -m 0755 /etc/apt/keyrings
+            curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo tee /etc/apt/keyrings/hr-docker.asc >/dev/null
+            echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/hr-docker.asc] https://download.docker.com/linux/ubuntu jammy stable" | sudo tee /etc/apt/sources.list.d/hr-docker.list
+          fi
           sudo apt-get update
           sudo apt-get install -y uidmap slirp4netns
-          if ! command -v dockerd-rootless-setuptool.sh; then sudo apt-get install -y docker-ce-rootless-extras; fi
+          if ! command -v dockerd-rootless-setuptool.sh; then
+            apt-get download docker-ce-rootless-extras
+            dpkg-deb -x docker-ce-rootless-extras*.deb "$RUNNER_TEMP/extras"
+            export PATH="$RUNNER_TEMP/extras/usr/bin:$PATH"
+            echo "$RUNNER_TEMP/extras/usr/bin" >> "$GITHUB_PATH"
+          fi
           dockerd-rootless-setuptool.sh install --force
           echo "DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock" >> "$GITHUB_ENV"
       - run: docker info --format '{{json .SecurityOptions}}' | grep -q rootless
+        if: matrix.arch == 'amd64'
       - run: docker compose config -q
       - run: docker build --file Dockerfile.report --tag health-report:reports-ci .
       - name: Check uncompressed bytes and run without network or privileges
         run: |
           image=health-report:reports-ci
+          test "$(docker image inspect "$image" --format '{{.Architecture}}')" = "${{ matrix.arch }}"
           size=$(docker image inspect "$image" --format '{{.Size}}')
           echo "$size bytes"
           test "$size" -le 1500000000
@@ -66,6 +100,27 @@ jobs:
           opts=(--rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:mode=1777 -v health-ci:/results)
           docker run "${opts[@]}" "$image" generate --all
           docker run "${opts[@]}" "$image" verify
+          docker run "${opts[@]}" --entrypoint python "$image" scripts/ci/compare_baseline.py /results
+      - name: Package the verified native image and test the launcher
+        run: |
+          docker tag health-report:reports-ci health-report:v3
+          mkdir desktop-package
+          cp -r README.md docs compose.yaml start.sh start.command start.ps1 start.bat custom-blocks desktop-package/
+          cd desktop-package
+          docker save health-report:v3 | gzip -1 > report-${{ matrix.arch }}.tar.gz
+          zip -q -r ../Health-Report-${{ matrix.arch }}.zip .
+          mkdir -p "$RUNNER_TEMP/bin"
+          ln -s /bin/true "$RUNNER_TEMP/bin/xdg-open"
+          PATH="$RUNNER_TEMP/bin:$PATH" sh start.sh
+          test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/)" = 401
+          docker compose down
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: github.event_name != 'pull_request'
+        with:
+          name: health-report-v3-${{ matrix.arch }}
+          path: Health-Report-${{ matrix.arch }}.zip
+          compression-level: 0
+          retention-days: 7
   full:
     needs: fast
     runs-on: ubuntu-22.04

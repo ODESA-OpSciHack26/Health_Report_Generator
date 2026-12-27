@@ -4,7 +4,12 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.report
-    platform: linux/amd64
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8080), 2).close()"]
+      interval: 3s
+      timeout: 5s
+      start_period: 4m
+      retries: 5
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]

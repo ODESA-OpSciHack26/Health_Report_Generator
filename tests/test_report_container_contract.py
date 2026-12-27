@@ -30,3 +30,19 @@ def test_container_gate():
     workflow=(ROOT/".github/workflows/validate.yml").read_text()
     for requirement in ["rootless","1500000000","--network none","--read-only","generate --all","docker image inspect"]:
         assert requirement in workflow
+
+
+def test_native_desktop_bundles():
+    report = yaml.safe_load((ROOT / "compose.yaml").read_text())["services"]["report"]
+    assert "platform" not in report
+    assert "healthcheck" in report
+    jobs = yaml.safe_load((ROOT / ".github/workflows/validate.yml").read_text())["jobs"]
+    matrix = jobs["container"]["strategy"]["matrix"]["include"]
+    assert {entry["arch"] for entry in matrix} == {"amd64", "arm64"}
+    assert {os.split("-")[0] for os in jobs["desktop"]["strategy"]["matrix"]["os"]} == {
+        "windows", "macos", "ubuntu"
+    }
+    for name in ("start.sh", "start.ps1"):
+        launcher = (ROOT / name).read_text()
+        assert "--no-build --pull never --wait" in launcher
+        assert "http://127.0.0.1:8080/" in launcher

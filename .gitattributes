@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+data/reference/** -text
+*.parquet -text
+*.png -text
+*.pdf -text

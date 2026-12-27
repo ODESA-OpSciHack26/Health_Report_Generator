@@ -18,6 +18,8 @@ renv/staging/
 data/raw/
 data/processed/
 outputs/
+report-*.tar.gz
+desktop-package/
 .cache/
 
 # Locally mounted research inputs and notes
