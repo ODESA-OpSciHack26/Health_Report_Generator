@@ -22,18 +22,18 @@ def test_installation_is_the_single_setup_entry_point():
     assert '## Quick start' not in setup  # one quick start, not competing guides
 
 
-def test_docs_state_r_rendering_and_the_route_output_matrix():
+def test_docs_state_python_rendering_and_the_route_output_matrix():
     generation = text('report-generation.md')
-    assert 'R and Quarto' in generation
+    assert 'Python rendering' in generation
     for audience in ('researcher', 'health_institution', 'public'):
         assert audience in generation
-    assert '| Route | Entry point | HTML | PDF | Shiny app |' in generation
+    assert '| Route | Entry point | HTML | PDF |' in generation
     assert 'HTML-only' in generation
 
 
 def test_reproducibility_names_versions_provenance_and_verification():
     reproducibility = text('reproducibility.md')
-    for required in ('workflow/toolchain.json', 'requirements.lock.txt', 'renv.lock',
+    for required in ('workflow/toolchain.json', 'requirements.lock.txt', 'block_provenance',
                      'snapshot_manifest', 'provenance', 'verify_release.py',
                      'source_identity.py', 'evidence_archive.py'):
         assert required in reproducibility, required
@@ -41,7 +41,7 @@ def test_reproducibility_names_versions_provenance_and_verification():
 
 def test_troubleshooting_covers_unsupported_renderer_and_identity_failures():
     troubleshooting = text('troubleshooting.md')
-    assert 'invalid choice' in troubleshooting
+    assert 'Invalid choice' in troubleshooting
     assert 'source_identity' in troubleshooting
     assert 'never falls back' in troubleshooting
 

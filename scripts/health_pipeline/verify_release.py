@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Release gate: verify hashes, provenance and rendered HTML links of a completed build.
 
-Run after `snakemake` and `check_outputs.py`. Exits nonzero on any failure, so CI uploads
+Run after `cli.py generate --all` and `check_outputs.py`. Exits nonzero on any failure, so CI uploads
 artifacts only for a release whose recorded hashes match the files actually produced.
 
 Checks
@@ -55,6 +55,12 @@ def parse(path):
 def check_release(out):
     errors = []
     release = json.loads((out / 'release.json').read_text())
+    if release.get("schema")=="health-report/release/3":
+        from cli import artifacts
+        try:
+            if release["files"]!=artifacts(out,release["audiences"]):errors.append("Release hash mismatch")
+        except (OSError,ValueError,KeyError) as exc:errors.append(str(exc))
+        return errors
     recorded = release.get('artifacts', {})
     for rel, expected in recorded.items():
         f = out / rel

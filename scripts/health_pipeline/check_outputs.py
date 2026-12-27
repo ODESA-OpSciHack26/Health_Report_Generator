@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Verify a completed build: one HTML report per configured audience, each with provenance.
 
-Run after `snakemake` (CI does this). Exits nonzero on any missing or inconsistent output.
+Run after `cli.py generate --all` (CI does this). Exits nonzero on any missing or inconsistent output.
 """
 import argparse
 import json

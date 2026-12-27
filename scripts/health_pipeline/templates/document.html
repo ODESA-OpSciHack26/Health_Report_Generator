@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ title }} · {{ doc }}</title>
+<style>
+*{box-sizing:border-box} body{margin:auto;max-width:940px;padding:4%;font:16px/1.6 system-ui,sans-serif;color:#183843;overflow-wrap:anywhere}
+header{border-top:6px solid #067b73;border-bottom:1px solid #c2d7d6;padding:24px 0}
+small,a{color:#006e68}h1,h2,h3{line-height:1.2;break-after:avoid}h1{font-size:2.2em;letter-spacing:-.035em}
+.editorial h1,.editorial h2{font-family:Georgia,serif}.dashboard h2{border-left:4px solid #128677;padding-left:12px}
+section{padding:18px 0;border-bottom:1px solid #c2d7d6}article,figure,tr{break-inside:avoid}
+.scroll{overflow:auto}table{width:100%;border-collapse:collapse;font-size:.89em;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:.5em;border-bottom:1px solid #dae7e7}th{background:#e4f2f1}
+figure{margin:16px 0}figure.active{height:300px}.fallback i{display:block;height:5px;background:#067b73}
+input{padding:.5em;border:1px solid #86aaa9}pre{white-space:pre-wrap;font-size:11px}nav{margin-top:15px}
+@page{size:A4;margin:18mm;@bottom-right{content:counter(page);font-size:9pt}}
+@media print{body{font:10pt/1.4 sans-serif;padding:0}nav,input{display:none}.scroll{overflow:visible}table{table-layout:fixed}h1{font-size:20pt}}
+</style>
+<body class="{{ layout }}" data-tabular-audience="{{ audience }}">
+<header><small>HEALTH REPORTS &nbsp; / &nbsp; {{ audience|replace('_',' ')|upper }} &nbsp; / &nbsp; {{ doc|upper }}</small>
+<h1>{{ title }}</h1>
+{% if prov.get("preview") %}<strong>{{ prov.preview.notice }}</strong>{% endif %}
+{% if fmt=='html' %}<nav><a href="report.html">Findings</a> · <a href="methods.html">Methods &amp; sources</a> · <a href="provenance.json">Provenance</a></nav>{% endif %}
+</header>
+{% if doc=='report' %}
+{% for section in sections %}{{ section }}{% endfor %}
+{% else %}
+<h2>Methods and sources</h2>
+<p>{{ prov.get('data',{}).get('publisher','Reader-supplied dataset') }}</p>
+{% if prov.get("analysis_bundle") %}
+<p>Annual observations follow the saved selection and geography filters. Relative change is 100 × (latest − reference) / reference. An unavailable observation is not a zero. Surveillance changes cannot establish causation.</p>
+<p>Snapshot: {{ prov.data.snapshot_id }}</p>
+<p>Source data: <a href="https://www.idd.bag.admin.ch/">FOPH Infectious Diseases Dashboard</a>. Publisher release range: {{ prov.data.publishing_date_range|join(" to ") if prov.data.publishing_date_range else "not recorded" }}.</p>
+<h3>Quality checks</h3><p>{{ prov.quality_checks }}</p>
+<h3>Selection parameters</h3><pre>{{ prov.filters|tojson(indent=2) }}</pre>
+{% for file in prov.analysis_bundle.files %}{% if fmt=='html' %}<a href="data/{{file}}">{{file}}</a> {% else %}{{file}} {% endif %}{% endfor %}
+{% else %}<p>Descriptive summaries are not clinical or causal evidence. Missing observations are not imputed.</p>
+<pre>{{ prov.get('interpretation',prov.get('descriptive_analysis',{}))|tojson(indent=2) }}</pre>{% endif %}
+<h3>Block versions and output hashes</h3>
+{% for b in prov.block_provenance %}<p>{{ b.title }} · {{ b.version }}<br>{{ b.output_sha256 }}</p>{% endfor %}
+{% endif %}
+{% if fmt=='html' %}
+<script type="application/json" id="report-provenance">{{ prov|tojson }}</script>
+<script>{{ library }}</script>
+<script>
+for(const t of document.querySelectorAll('table')){
+ if(t.rows.length<6)continue;
+ const input=document.createElement('input');input.type='search';input.className='table-filter';input.placeholder='Filter rows';input.setAttribute('aria-label','Filter rows');
+ t.before(input);input.oninput=()=>{for(const r of t.tBodies[0].rows)r.hidden=!r.textContent.toLowerCase().includes(input.value.toLowerCase())}
+}
+for(const el of document.querySelectorAll('figure[data-points]')){
+ const data=JSON.parse(el.dataset.points);el.replaceChildren();el.className='active';
+ const c=echarts.init(el,null,{renderer:'svg'});
+ c.setOption({animation:false,color:['#087e78'],tooltip:{trigger:'axis',renderMode:'richText'},grid:{left:70,right:18,bottom:78},xAxis:{type:'category',data:data.map(d=>d[0]),axisLabel:{rotate:data.length>7?30:0}},yAxis:{type:'value'},series:[{type:el.dataset.kind,data:data.map(d=>d[1]),connectNulls:false}]});
+ new ResizeObserver(()=>c.resize()).observe(el)
+}
+</script>{% endif %}</body></html>

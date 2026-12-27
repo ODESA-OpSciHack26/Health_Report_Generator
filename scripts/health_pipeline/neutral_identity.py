@@ -30,10 +30,10 @@ REUSABLE_FILES = (
     "scripts/health_pipeline/neutral_publish.py",
     "scripts/health_pipeline/neutral_library.py",
     "scripts/health_pipeline/neutral_display.py",
-    "scripts/health_pipeline/report_shared.qmd",
-    "scripts/health_pipeline/templates/report_helpers.R",
-    "scripts/health_pipeline/templates/methods.qmd",
-    "scripts/health_pipeline/templates/dashboard.css",
+    "scripts/health_pipeline/block_engine.py",
+    "scripts/health_pipeline/templates/document.html",
+    "scripts/health_pipeline/vendor/echarts.min.js",
+    *(str(p.relative_to(Path(__file__).resolve().parents[2])) for p in sorted((Path(__file__).resolve().parents[2]/"blocks").rglob("*")) if p.suffix in (".md",".py")),
     "scripts/health_pipeline/config/composer/block-labels.json",
 )
 

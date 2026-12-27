@@ -1471,7 +1471,7 @@ def test_analysis_and_renderer_changes_invalidate_reuse(reuse_site):
     # A renderer/helper change must miss even with identical data and settings.
     original = dict(site._csv_environment_cache)
     changed = json.loads(json.dumps(original))
-    changed["files"]["scripts/health_pipeline/templates/report_helpers.R"] = "0" * 64
+    changed["files"]["scripts/health_pipeline/block_engine.py"] = "0" * 64
     site._csv_environment_cache = changed
     status, miss = generate(site, host, digest)
     assert status == 202 and not miss.get("reused")

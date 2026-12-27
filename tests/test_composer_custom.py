@@ -745,7 +745,7 @@ def test_unknown_context_and_action_are_refused(custom):
 
 def test_frontend_shows_one_ordered_editor_without_a_library(custom):
     _, host = custom
-    status, _, body = call(host, "GET", "/")
+    status, _, body = call(host, "GET", "/advanced")
     assert status == 200
     page = body.decode("utf-8")
     assert 'id="custom-blocks"' in page and "Report sections, in order" in page

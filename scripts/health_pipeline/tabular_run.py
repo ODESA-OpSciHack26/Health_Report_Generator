@@ -37,7 +37,7 @@ def load_request(path):
     return request
 
 
-def run_tabular(source, request, destination, *, quarto="quarto", renderer="r"):
+def run_tabular(source, request, destination, *, quarto="quarto", renderer="python"):
     """Publish one complete three-audience result, without replacing outputs.
 
     A missing output parent is created only after request/input validation.
@@ -77,8 +77,8 @@ def main(argv=None):
     build.add_argument("--request", required=True)
     build.add_argument("--output", required=True)
     build.add_argument("--quarto", default="quarto")
-    build.add_argument("--renderer", choices=("r",), default="r",
-                       help="Report renderer; only the R/Quarto path is supported")
+    build.add_argument("--renderer", choices=("python",), default="python",
+                       help="Report renderer; Python blocks")
     verify = commands.add_parser("verify", help="Verify an existing report set")
     verify.add_argument("--output", required=True)
     verify.add_argument("--verify-source", action="store_true",

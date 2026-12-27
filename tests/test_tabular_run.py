@@ -11,9 +11,9 @@ sys.path.insert(0, str(ROOT / "scripts/health_pipeline"))
 
 import tabular_run as runner  # noqa: E402
 from tabular_render import verify_tabular_reports  # noqa: E402
-from test_tabular_render import fake_quarto as _fake_quarto  # noqa: E402
+from test_tabular_render import rendered as _rendered  # noqa: E402
 
-fake_quarto = _fake_quarto
+rendered = _rendered
 
 
 def inputs(tmp_path, mode="timeseries"):
@@ -33,12 +33,12 @@ def inputs(tmp_path, mode="timeseries"):
 
 
 @pytest.mark.parametrize("mode", ["snapshot", "timeseries"])
-def test_one_command_produces_verified_three_audience_set(tmp_path, fake_quarto, mode):
+def test_one_command_produces_verified_three_audience_set(tmp_path, rendered, mode):
     source, request = inputs(tmp_path, mode)
     destination = tmp_path / "new-parent" / "reports"
     runner.run_tabular(source, request, destination)
     verify_tabular_reports(destination)
-    assert len(fake_quarto) == 6
+    assert len(rendered) == 3
     assert (destination / "bundle/source.csv").read_bytes() == source.read_bytes()
     assert not list(destination.parent.glob(".*.run-*"))
 
@@ -80,7 +80,7 @@ def test_failure_leaves_no_output_and_preserves_input(tmp_path, monkeypatch):
     assert not list(tmp_path.glob(".*.run-*"))
 
 
-def test_existing_output_preserved(tmp_path, fake_quarto):
+def test_existing_output_preserved(tmp_path, rendered):
     source, request = inputs(tmp_path)
     destination = tmp_path / "out"
     destination.mkdir()
@@ -88,7 +88,7 @@ def test_existing_output_preserved(tmp_path, fake_quarto):
     with pytest.raises(FileExistsError):
         runner.run_tabular(source, request, destination)
     assert (destination / "sentinel").read_text() == "keep"
-    assert not fake_quarto
+    assert not rendered
 
 
 def test_request_duplicate_keys_rejected(tmp_path):

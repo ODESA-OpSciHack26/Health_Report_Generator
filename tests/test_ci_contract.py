@@ -35,7 +35,7 @@ def test_validate_has_fast_and_full_gates_on_push_and_pr():
     assert {'fast', 'secrets', 'container', 'full'} <= set(jobs)
     assert jobs['full']['needs'] == 'fast' and jobs['container']['needs'] == 'fast'
     fast = ' '.join(s.get('run', '') for s in jobs['fast']['steps'])
-    for command in ['ruff check', 'pytest', 'snakemake --dry-run']:
+    for command in ['ruff check', 'pytest']:
         assert command in fast
     assert 'secret_scan.sh' in ' '.join(s.get('run', '') for s in jobs['secrets']['steps'])
     assert jobs['secrets']['steps'][0]['with']['fetch-depth'] == 0
@@ -46,7 +46,7 @@ def test_artifacts_are_uploaded_only_after_all_verification(name, job):
     steps = workflow(name)['jobs'][job]['steps']
     upload = next(i for i, s in enumerate(steps) if 'upload-artifact' in s.get('uses', ''))
     runs = [s.get('run', '') for s in steps[:upload]]
-    for gate in ['snakemake --cores 2', 'check_outputs.py', 'verify_release.py', 'shiny_smoke.R']:
+    for gate in ['cli.py generate --all', 'check_outputs.py', 'verify_release.py', 'cli.py verify']:
         assert any(gate in r for r in runs), f'{name}: {gate} must precede upload'
     assert not any('upload-artifact' in s.get('uses', '') for s in steps[:upload])
     assert all('continue-on-error' not in s for s in steps)
@@ -138,7 +138,7 @@ def test_pinned_python_jobs_use_compatible_runner():
             if step.get("uses", "").startswith("actions/setup-python@")
         ]
         assert len(setup) == 1
-        assert setup[0]["with"]["python-version"] == "3.11.6"
+        assert setup[0]["with"]["python-version"] == "3.11"
 
 
 @pytest.mark.parametrize(
@@ -155,4 +155,4 @@ def test_auxiliary_python_jobs_use_compatible_runner(filename, job_name):
         if step.get("uses", "").startswith("actions/setup-python@")
     ]
     assert len(setup) == 1
-    assert setup[0]["with"]["python-version"] == "3.11.6"
+    assert setup[0]["with"]["python-version"] == "3.11"

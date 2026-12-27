@@ -1,7 +1,5 @@
 """Release documentation stays accurate, navigable and free of retired guidance."""
 import re
-import subprocess
-import sys
 from pathlib import Path
 
 import yaml
@@ -74,7 +72,7 @@ def test_release_documentation_set_is_lean():
 def test_readme_documents_one_command_and_expected_outputs():
     readme = (ROOT / 'README.md').read_text()
     config = yaml.safe_load((ROOT / 'workflow/config.yaml').read_text())
-    assert 'snakemake --cores 2' in readme and 'run_all.sh' in readme
+    assert 'generate --all' in readme and 'run_all.sh' in readme
     for sid in config['stakeholders']:
         assert f'results/reports/{sid}/report.html' in readme
     for required in ['docs/installation.md', 'docs/report-generation.md',
@@ -83,9 +81,9 @@ def test_readme_documents_one_command_and_expected_outputs():
         assert required in readme
 
 
-def test_readme_states_r_rendering_and_release_candidate_identity():
+def test_readme_states_renderer_and_branch_identity():
     readme = (ROOT / 'README.md').read_text()
-    assert 'R and Quarto' in readme
+    assert 'Python replaces R and Quarto' in readme
     assert 'release/v2.0.0-rc.1' in readme
     quick_start = readme.split('## Quick start', 1)[1].split('\n## ', 1)[0]
     commands = re.findall(r'^git clone (.+)$', quick_start, re.MULTILINE)
@@ -107,28 +105,3 @@ def test_data_terms_and_limitations_are_stated():
     limits = (ROOT / 'docs/limitations.md').read_text().lower()
     for topic in ['not infections', 'descriptive', 'influenza', 'national totals', 'revised', 'licence']:
         assert topic in limits, topic
-
-
-def test_documented_headline_numbers_match_provenance_free_inputs():
-    """Docs quote +124% / +21% / -3%; keep them tied to the audience smoke test."""
-    smoke = (ROOT / 'tests/dashboard_smoke.R').read_text()
-    docs = ((ROOT / 'docs/report-generation.md').read_text()
-            + (ROOT / 'docs/limitations.md').read_text()).replace('\u2212', '-')
-    for value in ['+124%', '+21%', '-3%']:
-        assert value in smoke
-        assert value in docs
-
-
-def test_run_all_is_a_snakemake_wrapper_without_retired_paths(tmp_path):
-    script = (ROOT / 'scripts/health_pipeline/run_all.sh').read_text()
-    assert 'snakemake' in script and 'Data' not in script.replace('data_root', '')
-    env = {
-        'PATH': str(Path(sys.executable).parent) + ':/usr/bin:/bin',
-        'HOME': str(tmp_path),
-        'XDG_CACHE_HOME': str(tmp_path / 'cache'),
-    }
-    out = subprocess.run(['bash', str(ROOT / 'scripts/health_pipeline/run_all.sh'), '', '', '--dry-run', '--forceall'],
-                         capture_output=True, text=True, env=env)
-    assert out.returncode == 0, out.stderr[-500:]
-    for sid in yaml.safe_load((ROOT / 'workflow/config.yaml').read_text())['stakeholders']:
-        assert f'results/reports/{sid}/report.html' in out.stdout

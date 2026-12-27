@@ -42,8 +42,8 @@ MAX_RECORD_BYTES = 512 * 1024
 # Declared execution inputs: orchestration, pipeline code, workflow configuration and the
 # composer service.  Tests, data, dependency locks and external tools are deliberately
 # outside this content claim; see LIMITS below and docs/reproduction.md.
-ROOT_FILES = ("Snakefile", ".Rprofile", "renv.lock", "pyproject.toml", "Dockerfile.report")
-ROOT_DIRS = ("scripts", "workflow", "src")
+ROOT_FILES = ("pyproject.toml", "Dockerfile.report")
+ROOT_DIRS = ("scripts", "workflow", "src", "blocks")
 ROOTS = ROOT_FILES + ROOT_DIRS
 EXCLUDED_DIR_NAMES = frozenset({".git", ".snakemake", ".pytest_cache", "__pycache__",
                                 ".venv", "venv", "results", "reproduced", "out",

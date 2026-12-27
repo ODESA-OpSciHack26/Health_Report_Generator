@@ -9,9 +9,7 @@ import source_identity as si
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = {
-    "Snakefile": "rule all:\n    input: []\n",
-    ".Rprofile": "options(warn=1)\n",
-    "renv.lock": "{}\n",
+    "blocks/test.md": "test",
     "pyproject.toml": "[project]\nname='probe'\n",
     "Dockerfile.report": "FROM scratch\n",
     "scripts/pipeline.py": "print('pipeline')\n",
@@ -80,7 +78,7 @@ def test_manifest_rejects_symlinked_inputs(tmp_path):
 
 def test_manifest_rejects_missing_declared_root(tmp_path):
     project = make_project(tmp_path / "project")
-    (project / "renv.lock").unlink()
+    (project / "Dockerfile.report").unlink()
     with pytest.raises(si.SourceIdentityError, match="missing"):
         si.content_manifest(project)
 

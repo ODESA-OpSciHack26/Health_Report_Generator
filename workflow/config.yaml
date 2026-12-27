@@ -1,7 +1,6 @@
-# Paths are relative to the repository root. Override with --config key=value.
+# Paths are relative to the repository root. The v3 CLI accepts --data-root and --out.
 data_root: data/reference
 out: results
-quarto: quarto
 # Optional host-collected source identity (scripts/health_pipeline/source_identity.py).
 # Override with --config source_identity=<path> or HEALTH_REPORT_SOURCE_IDENTITY.
 # When set, an invalid or mismatching record fails the run; when absent, the runtime

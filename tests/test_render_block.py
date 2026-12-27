@@ -1,6 +1,5 @@
 """Block emission at render time: saved records only, explicit evidence path, honest failure."""
 import json
-import subprocess
 from pathlib import Path
 
 import publish
@@ -48,53 +47,13 @@ def test_contract_failure_returns_no_values(tmp_path):
     assert any(item["code"] == "digest_disagreement" for item in record["findings"])
 
 
-def test_render_passes_absolute_evidence_path(tmp_path, monkeypatch):
-    bundle = build_bundle(tmp_path, archive=True)
-    commands = []
-
-    def fake_package(source, dest):
-        Path(dest).mkdir(parents=True, exist_ok=True)
-
-    def fake_run(command, cwd=None, check=True, env=None):
-        commands.append((list(command), Path(cwd)))
-        target = Path(cwd) / (command[2].replace(".qmd", ".html"))
-        target.write_text("<html></html>")
-        return subprocess.CompletedProcess(command, 0)
-
-    monkeypatch.setattr(publish, "package", fake_package)
-    monkeypatch.setattr(publish.subprocess, "run", fake_run)
-    out = tmp_path / "out" / "report.html"
-    publish.render(bundle["bundle"], out, "html", "quarto",
-                   provenance={"schema": "test"}, provenance_out=tmp_path / "provenance.json")
-    report_commands = [c for c, _ in commands if "report.qmd" in c]
-    assert len(report_commands) == 1
-    flag = report_commands[0].index("-P")
-    evidence_arg = report_commands[0][flag + 1]
-    assert evidence_arg.startswith("evidence_file:")
-    evidence_path = Path(evidence_arg.split(":", 1)[1])
-    assert evidence_path.is_absolute()
-    assert evidence_path.name == "provenance.json"
-    sidecar = json.loads((tmp_path / "provenance.json").read_text())
-    assert sidecar["blocks"][0]["status"] == "verified"
-    assert sidecar["blocks"][0]["subject"] == "virus"
-
-
-def test_methods_render_does_not_receive_evidence_path(tmp_path, monkeypatch):
-    bundle = build_bundle(tmp_path, archive=True)
-    commands = []
-
-    def fake_package(source, dest):
-        Path(dest).mkdir(parents=True, exist_ok=True)
-
-    def fake_run(command, cwd=None, check=True, env=None):
-        commands.append(list(command))
-        (Path(cwd) / (command[2].replace(".qmd", ".html"))).write_text("<html></html>")
-        return subprocess.CompletedProcess(command, 0)
-
-    monkeypatch.setattr(publish, "package", fake_package)
-    monkeypatch.setattr(publish.subprocess, "run", fake_run)
-    publish.render(bundle["bundle"], tmp_path / "out" / "report.html", "html", "quarto",
-                   provenance={"schema": "test"})
-    methods = [c for c in commands if "methods.qmd" in c][0]
-    assert not any(arg.startswith("evidence_file:") for arg in methods)
-    assert "download_prefix:data/" in methods
+def test_render_embeds_checked_evidence_in_both_documents(tmp_path):
+    from test_composition import fixture_recipe
+    from check_outputs import EMBED
+    bundle=build_bundle(tmp_path,archive=True,stakeholder_overrides={"id":"researcher"})
+    out=tmp_path/"out"
+    publish.render(bundle["bundle"],out/"report.html","html",provenance={"schema":"test"},composition=fixture_recipe(tmp_path))
+    sidecar=json.loads((out/"provenance.json").read_text())
+    assert sidecar["blocks"][0]["status"]=="verified"
+    for document in ["report.html","methods.html"]:
+        assert json.loads(EMBED.search((out/document).read_text())[1])==sidecar

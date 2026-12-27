@@ -28,7 +28,7 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures" / "composer"
 PLACEHOLDER = "0" * 64
 SNAPSHOT_ID = "a" * 64
 ANALYSIS_SOURCE = ROOT / "scripts" / "health_pipeline" / "analyse.py"
-PRESENTATION_SOURCE = ROOT / "scripts" / "health_pipeline" / "templates" / "report_helpers.R"
+PRESENTATION_SOURCE = ROOT / "scripts" / "health_pipeline" / "block_engine.py"
 
 
 def sha256(path):
@@ -483,11 +483,11 @@ def test_symlinked_implementation_is_rejected(tmp_path, monkeypatch):
     bundle = build_bundle(tmp_path)
     project = tmp_path / "project"
     project.mkdir()
-    shutil.copy2(PRESENTATION_SOURCE, project / "report_helpers.R")
+    shutil.copy2(PRESENTATION_SOURCE, project / "block_engine.py")
     os.symlink(ANALYSIS_SOURCE, project / "analyse.py")
     instance_doc, evidence_doc = block_documents(bundle, patch_evidence=lambda evidence: (
         evidence["implementation"]["analysis"].update(file="analyse.py"),
-        evidence["implementation"]["presentation"].update(file="report_helpers.R", sha256=sha256(PRESENTATION_SOURCE)),
+        evidence["implementation"]["presentation"].update(file="block_engine.py", sha256=sha256(PRESENTATION_SOURCE)),
     ))
     resolved = cc.resolve_instance(instance_doc, evidence_doc)
     reported = cc.verify_references(resolved, cc.load_bundle(bundle["bundle"]), project_root=project)

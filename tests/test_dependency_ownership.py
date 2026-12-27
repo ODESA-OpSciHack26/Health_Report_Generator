@@ -14,9 +14,7 @@ def test_dependency_ownership_document_names_existing_contracts():
         "workflow/toolchain.json",
         "scripts/health_pipeline/requirements.lock.txt",
         "pyproject.toml",
-        "renv.lock",
         "scripts/ci/requirements-lint.txt",
-        "workflow/environment.yml",
     ):
         assert (ROOT / name).is_file()
         assert name in document
@@ -26,10 +24,9 @@ def test_dependency_ownership_document_names_existing_contracts():
 def test_report_installs_and_checks_the_pipeline_resolution():
     report = read("Dockerfile.report")
     assert "COPY scripts/health_pipeline/requirements.lock.txt" in report
-    assert "-r /opt/build/requirements.lock.txt" in report
-    assert "uv pip check" in report
-    assert "snakemake pytest" in report
-    assert "pandas.__version__ == '2.2.3'" in report
+    assert "--require-hashes" in report
+    assert "--only-binary=:all:" in report
+    assert "pytest" not in report
     assert "requirements.ui.lock.txt" not in report
     assert "uv sync --locked" not in report
 

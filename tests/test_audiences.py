@@ -8,7 +8,7 @@ import pytest
 import yaml
 
 from analyse import load_config
-from publish import build_provenance, package
+from publish import build_provenance
 from test_pipeline import project, run  # noqa: F401  (pytest fixture reuse)
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -58,37 +58,23 @@ def test_audiences_share_identical_analytic_parameters():
         assert analytic == reference, sid
 
 
-def test_single_shared_report_source():
-    reports = sorted(p.name for p in P.rglob('*.qmd') if 'example_output' not in p.parts)
-    assert reports == ['methods.qmd', 'report_shared.qmd']
-    snakefile = (ROOT / 'Snakefile').read_text()
-    assert snakefile.count('report_shared.qmd') == 1  # declared once as SHARED_TEMPLATE
-    assert 'SHARED_TEMPLATE' in snakefile.split('PRESENTATION_CODE =')[1].split(']')[0]
-    assert "{s}" not in re.search(r"SHARED_TEMPLATE = (.*)", snakefile).group(1)
-
-
-def test_shared_template_is_packaged_for_every_audience(project, tmp_path):  # noqa: F811
-    bundle = run(project)
-    package(bundle, tmp_path / 'app')
-    assert (tmp_path / 'app/report.qmd').read_bytes() == (P / 'report_shared.qmd').read_bytes()
-    assert (tmp_path / 'app/audience_reports.R').is_file()
+def test_shared_block_registry():
+    import block_engine
+    library=block_engine.registry()
+    for a in AUDIENCES:
+        assert all(e["block"] in library for e in block_engine.preset(a)["blocks"])
+    assert not list(P.rglob("*.qmd"))
 
 
 def test_active_workflow_uses_canonical_data_root_only():
     assert config()['data_root'] == 'data/reference'
-    for path in ['Snakefile', 'workflow/config.yaml', *map(str, (ROOT / '.github/workflows').glob('*.yml'))]:
+    for path in ['Dockerfile.report', 'workflow/config.yaml', *map(str, (ROOT / '.github/workflows').glob('*.yml'))]:
         text = (ROOT / path).read_text()
         assert not re.search(r"(?<![\w/])Data/", text), path
 
 
-def test_every_audience_has_provenance_wired_in():
-    snakefile = (ROOT / 'Snakefile').read_text()
-    for rule, name in [('render_html', 'provenance.json'), ('render_pdf', 'provenance.pdf.json')]:
-        body = snakefile.split(f'rule {rule}:')[1].split('\nrule ')[0]
-        assert name in body and '--provenance' in body and '--data-root' in body
-    assert 'PROVENANCE' in snakefile.split('rule all:')[1].split('\n')[1]
-    for template in [P / 'report_shared.qmd', P / 'templates/methods.qmd']:
-        assert 'provenance_script()' in template.read_text()
+def test_template_embeds_provenance():
+    assert 'id="report-provenance"' in (P/"templates/document.html").read_text()
 
 
 def test_provenance_record_contents(project):  # noqa: F811
@@ -103,7 +89,7 @@ def test_provenance_record_contents(project):  # noqa: F811
     assert rec['data']['canonical_root'] == 'data/reference'
     assert rec['data']['snapshot_id'] == json.loads((bundle / 'bundle.json').read_text())['snapshot_id']
     assert rec['data']['datasets_used'] == 2
-    assert rec['output']['shared_template'].endswith('report_shared.qmd')
+    assert rec['output']['shared_template'].endswith('templates/document.html')
     assert rec['rendered_at_utc'] and rec['software']['python']
     assert 'git_commit' in rec['code']
     json.dumps(rec, allow_nan=False)

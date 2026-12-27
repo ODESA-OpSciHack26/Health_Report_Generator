@@ -95,7 +95,7 @@ def build_data_overview_record(bundle: Path, project_root: Path, instance_id: st
             "entry_point": "python scripts/health_pipeline/publish.py html --bundle <captured-dataset> --composition <recipe>",
             "notes": "Renders the saved neutral analysis; the captured file and pinned environment are required."},
         "implementation": {"analysis": _code_reference(project_root, "scripts/health_pipeline/neutral_describe.py"),
-                           "presentation": _code_reference(project_root, "scripts/health_pipeline/templates/report_helpers.R")},
+                           "presentation": _code_reference(project_root, "scripts/health_pipeline/block_engine.py")},
     }
     return record
 
@@ -131,7 +131,7 @@ def build_values_record(bundle: Path, project_root: Path, instance_id: str, bloc
                                            {"component": block, "instance_id": instance_id}),
         },
         "implementation": {"analysis": _code_reference(project_root, "scripts/health_pipeline/neutral_describe.py"),
-                           "presentation": _code_reference(project_root, "scripts/health_pipeline/templates/report_helpers.R")},
+                           "presentation": _code_reference(project_root, "scripts/health_pipeline/block_engine.py")},
     }
     return record
 

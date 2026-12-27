@@ -61,28 +61,17 @@ def test_empty_recipe_is_rejected(tmp_path):
         publish.load_composition(write_recipe(tmp_path, []))
 
 
-def test_render_passes_recipe_path_only_to_report(tmp_path, monkeypatch):
-    bundle = build_bundle(tmp_path, archive=True, stakeholder_overrides={"id": "researcher"})
-    commands = []
-
-    def fake_package(source, dest):
-        Path(dest).mkdir(parents=True, exist_ok=True)
-
-    def fake_run(command, cwd=None, check=True, env=None):
-        commands.append(list(command))
-        (Path(cwd) / (command[2].replace(".qmd", ".html"))).write_text("<html></html>")
-        return subprocess.CompletedProcess(command, 0)
-
-    monkeypatch.setattr(publish, "package", fake_package)
-    monkeypatch.setattr(publish.subprocess, "run", fake_run)
-    publish.render(bundle["bundle"], tmp_path / "out" / "report.html", "html", "quarto",
-                   provenance={"schema": "test"}, composition=fixture_recipe(tmp_path))
-    report = [c for c in commands if "report.qmd" in c][0]
-    methods = [c for c in commands if "methods.qmd" in c][0]
-    recipe_args = [arg for arg in report if arg.startswith("block_recipe:")]
-    assert len(recipe_args) == 1
-    assert Path(recipe_args[0].split(":", 1)[1]).is_absolute()
-    assert not any(arg.startswith("block_recipe:") for arg in methods)
+def test_composition_uses_recipe_order(tmp_path):
+    bundle=build_bundle(tmp_path,archive=True,stakeholder_overrides={"id":"researcher"})
+    recipe=fixture_recipe(tmp_path)
+    out=tmp_path/"out"/"report.html"
+    publish.render(bundle["bundle"],out,"html",provenance={"schema":"test"},composition=recipe)
+    html=out.read_text()
+    ids=[e["instance_id"] for e in json.loads(recipe.read_text())["blocks"]]
+    indices=[html.index(f'<section id="{i}"') for i in ids]
+    assert indices==sorted(indices)
+    assert 'href="methods.html"' in html
+    assert 'href="report.pdf"' not in html
 
 
 def test_composed_render_rejects_recipe_for_another_bundle(tmp_path, monkeypatch):
@@ -95,135 +84,9 @@ def test_composed_render_rejects_recipe_for_another_bundle(tmp_path, monkeypatch
     assert called == []
 
 
-def test_legacy_mode_sends_no_recipe(tmp_path, monkeypatch):
-    bundle = build_bundle(tmp_path, archive=True)
-    commands = []
-
-    def fake_package(source, dest):
-        Path(dest).mkdir(parents=True, exist_ok=True)
-
-    def fake_run(command, cwd=None, check=True, env=None):
-        commands.append(list(command))
-        (Path(cwd) / (command[2].replace(".qmd", ".html"))).write_text("<html></html>")
-        return subprocess.CompletedProcess(command, 0)
-
-    monkeypatch.setattr(publish, "package", fake_package)
-    monkeypatch.setattr(publish.subprocess, "run", fake_run)
-    publish.render(bundle["bundle"], tmp_path / "out" / "report.html", "html", "quarto",
-                   provenance={"schema": "test"})
-    assert not any(arg.startswith("block_recipe:") for c in commands for arg in c)
-
-
-def _capture(tmp_path, monkeypatch, fmt, **kwargs):
-    bundle = build_bundle(tmp_path, archive=True, stakeholder_overrides={"id": "researcher"})
-    commands = []
-
-    def fake_package(source, dest):
-        Path(dest).mkdir(parents=True, exist_ok=True)
-
-    def fake_run(command, cwd=None, check=True, env=None):
-        commands.append(list(command))
-        suffix = command[2].split(".")[0]
-        (Path(cwd) / (suffix + "." + fmt)).write_text("<html></html>")
-        return subprocess.CompletedProcess(command, 0)
-
-    monkeypatch.setattr(publish, "package", fake_package)
-    monkeypatch.setattr(publish.subprocess, "run", fake_run)
-    publish.render(bundle["bundle"], tmp_path / "out" / f"report.{fmt}", fmt, "quarto", **kwargs)
-    return commands
-
-
-def test_composed_html_suppresses_alternate_format_offer(tmp_path, monkeypatch):
-    commands = _capture(tmp_path, monkeypatch, "html",
-                        provenance={"schema": "test"}, composition=fixture_recipe(tmp_path))
-    report = [c for c in commands if "report.qmd" in c][0]
-    methods = [c for c in commands if "methods.qmd" in c][0]
-    assert ["-M", "format-links:false"] == report[report.index("-M"):report.index("-M") + 2]
-    assert ["-M", "format-links:false"] == methods[methods.index("-M"):methods.index("-M") + 2]
-    assert any(arg.startswith("block_recipe:") for arg in report)
-    assert not any(arg.startswith("block_recipe:") for arg in methods)
-
-
-def test_composed_methods_render_without_pdf_offer(tmp_path, monkeypatch):
-    commands = _capture(tmp_path, monkeypatch, "html",
-                        provenance={"schema": "test"}, composition=fixture_recipe(tmp_path))
-    methods = [c for c in commands if "methods.qmd" in c][0]
-    assert "html_only:true" in methods
-    report = [c for c in commands if "report.qmd" in c][0]
-    assert "html_only:true" not in report
-
-
-def test_legacy_methods_render_keeps_existing_pdf_link(tmp_path, monkeypatch):
-    commands = _capture(tmp_path, monkeypatch, "html", provenance={"schema": "test"})
-    methods = [c for c in commands if "methods.qmd" in c][0]
-    assert not any(arg.startswith("html_only:") for arg in methods)
-
-
-def test_composed_pdf_is_rejected_before_rendering(tmp_path, monkeypatch):
-    called = []
-    monkeypatch.setattr(publish.subprocess, "run", lambda *a, **k: called.append(a))
-    with pytest.raises(ValueError, match="not supported"):
-        publish.render(tmp_path / "bundle", tmp_path / "out" / "report.pdf", "pdf", "quarto",
-                       provenance={"schema": "test"}, composition=RECIPE)
-    assert called == []
-
-
-def test_legacy_pdf_is_still_supported(tmp_path, monkeypatch):
-    commands = _capture(tmp_path, monkeypatch, "pdf", provenance={"schema": "test"})
-    report = [c for c in commands if "report.qmd" in c][0]
-    assert "-M" not in report
-    assert not any(arg.startswith("block_recipe:") for arg in report)
-
-
-def _method_params(command, name):
-    """Values passed as `-P name:value` pairs, so a bare token is never a match."""
-    values = []
-    for position, arg in enumerate(command):
-        if arg == "-P" and position + 1 < len(command) \
-                and command[position + 1].startswith(name + ":"):
-            values.append(command[position + 1].split(":", 1)[1])
-    return values
-
-
-def _composed_report_args(command):
-    return [arg for arg in command if "composed_report" in arg]
-
-
-def test_canonical_html_methods_receives_composed_report_false(tmp_path, monkeypatch):
-    commands = _capture(tmp_path, monkeypatch, "html", provenance={"schema": "test"})
-    methods = [c for c in commands if "methods.qmd" in c][0]
-    assert _method_params(methods, "composed_report") == ["false"]
-    assert _composed_report_args(methods) == ["composed_report:false"]
-
-
-def test_composed_html_methods_receives_composed_report_true(tmp_path, monkeypatch):
-    commands = _capture(tmp_path, monkeypatch, "html",
-                        provenance={"schema": "test"}, composition=fixture_recipe(tmp_path))
-    methods = [c for c in commands if "methods.qmd" in c][0]
-    assert _method_params(methods, "composed_report") == ["true"]
-    assert _composed_report_args(methods) == ["composed_report:true"]
-
-
-def test_canonical_pdf_methods_receives_composed_report_false(tmp_path, monkeypatch):
-    commands = _capture(tmp_path, monkeypatch, "pdf", provenance={"schema": "test"})
-    methods = [c for c in commands if "methods.qmd" in c][0]
-    assert _method_params(methods, "composed_report") == ["false"]
-    assert _composed_report_args(methods) == ["composed_report:false"]
-
-
-def test_report_documents_receive_no_composed_report(tmp_path, monkeypatch):
-    cases = [
-        ("html", {"provenance": {"schema": "test"}}),
-        ("pdf", {"provenance": {"schema": "test"}}),
-    ]
-    for fmt, kwargs in cases:
-        commands = _capture(tmp_path / fmt, monkeypatch, fmt, **kwargs)
-        report = [c for c in commands if "report.qmd" in c][0]
-        assert _composed_report_args(report) == []
-    composed = _capture(tmp_path / "composed", monkeypatch, "html",
-                        provenance={"schema": "test"}, composition=fixture_recipe(tmp_path))
-    report = [c for c in composed if "report.qmd" in c][0]
-    assert _composed_report_args(report) == []
+def test_advanced_recipe_html_only(tmp_path):
+    with pytest.raises(ValueError,match="PDF export"):
+        publish.render(tmp_path,tmp_path/"report.pdf","pdf",composition=RECIPE)
 
 
 def test_repeated_reference_comparison_is_rejected(tmp_path):
@@ -662,7 +525,7 @@ def test_v2_failed_explicit_binding_fails_render(tmp_path, monkeypatch):
         _render_with_fakes(tmp_path, monkeypatch, bundle, fixture_recipe(tmp_path, "bacterium"))
     sidecar = json.loads((tmp_path / "render" / "provenance.json").read_text())
     assert sidecar["blocks"][0]["status"] == "failed"
-    assert (tmp_path / "render" / "report.html").is_file()
+    assert not (tmp_path / "render" / "report.html").exists()
 
 
 def test_v2_provenance_records_explicit_topic_and_identity(tmp_path, monkeypatch):

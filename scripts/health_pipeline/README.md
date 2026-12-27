@@ -1,11 +1,3 @@
 # Health report pipeline
 
-See the [repository README](../../README.md) for setup, Snakemake targets, reproducibility, quality policy and outputs.
-
-The processing stages are `inventory.py`, `harmonise.py`, `checks.py`, `analyse.py`, `publish.py`, and `release.py`. Verification is `check_outputs.py` and `verify_release.py`.
-
-`report_shared.qmd` is the single audience-neutral presentation template. The workflow copies it as `report.qmd` beside the validated CSVs and shared R helpers in each app bundle. Render that packaged copy, not this source file without its data.
-
-Supplied-table rendering (`tabular_prepare.py` → `tabular_bundle.py` → `tabular_render.py`/`tabular_run.py`) uses the same shared source and is documented in [report generation](../../docs/report-generation.md).
-
-Schema and lineage: [SCHEMA.md](SCHEMA.md).
+The Python CLI runs inventory, harmonisation, checks and analysis before binding report sections. JSON stakeholder profiles control analysis; YAML presets in config/presets control display. Independent Markdown files in [blocks](../../blocks) define the sections. See the [block author guide](../../docs/composer.md), [bundle contract](SCHEMA.md) and [commands](../../docs/report-generation.md).

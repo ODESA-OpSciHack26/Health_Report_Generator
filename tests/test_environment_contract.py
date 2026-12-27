@@ -16,62 +16,9 @@ def text(path: str) -> str:
 
 
 def test_python_contract_is_aligned():
-    supported = CONTRACT["python"]["supported"]
-    validated = CONTRACT["python"]["validated"]
-    project = tomllib.loads(text("pyproject.toml"))
-    assert project["project"]["requires-python"] == supported
-    assert f"python={validated}" in text("workflow/environment.yml")
-    assert f"uv python install {validated}" in text("Dockerfile.report")
-    for workflow in WORKFLOWS:
-        assert f'python-version: "{validated}"' in text(workflow).replace("'", '"')
-
-
-def test_r_and_quarto_contract_is_aligned():
-    r_version = CONTRACT["r"]["validated"]
-    quarto_version = CONTRACT["quarto"]["validated"]
-    assert f"r-base={r_version}" in text("workflow/environment.yml")
-    assert f"ARG QUARTO_VERSION={quarto_version}" in text("Dockerfile.report")
-    for workflow in WORKFLOWS:
-        content = text(workflow).replace("'", '"')
-        assert f'r-version: "{r_version}"' in content
-        assert f'version: "{quarto_version}"' in content
-
-
-def test_tinytex_contract_is_aligned():
-    tinytex = CONTRACT["tinytex"]
-    installer = text("scripts/ci/install_tinytex.sh")
-    assert f'version="{tinytex["validated"]}"' in installer
-    assert f'asset="{tinytex["asset"]}"' in installer
-    assert f'expected_sha256="{tinytex["sha256"]}"' in installer
-    assert 'requested_version="${1:-$version}"' in installer
-    assert tinytex["bundle"] == "TinyTeX"
-    for required_file in tinytex["required_latex_files"]:
-        assert f'kpsewhich" {required_file}' in installer
-    for workflow in WORKFLOWS:
-        content = text(workflow)
-        assert "tinytex: true" not in content
-        assert f'install_tinytex.sh {tinytex["validated"]}' in content
-
-
-def test_validation_runs_for_push_and_pull_requests():
-    workflow = text(".github/workflows/validate.yml")
-    assert "  push:" in workflow
-    assert "  pull_request:" in workflow
-
-
-def test_workflow_branch_refs_are_main():
-    content = text(".github/workflows/refresh-idd-data.yml")
-    assert "ref: main" in content
-    assert "ref: connector" not in content
-
-
-def test_documentation_names_authoritative_contract():
-    for path in ("README.md", "docs/installation.md"):
-        assert "workflow/toolchain.json" in text(path)
-
-
-def test_uv_version_is_aligned():
-    assert f'ARG UV_VERSION={CONTRACT["uv"]["validated"]}' in text("Dockerfile.report")
+    assert "python:"+CONTRACT["python"]+"-slim" in text("Dockerfile.report")
+    assert CONTRACT["lock"] in text("Dockerfile.report")
+    assert not (ROOT/"renv.lock").exists()
 
 
 def test_canonical_data_root_is_used_everywhere_active():
@@ -103,6 +50,6 @@ def test_legacy_data_root_remains_removed_and_auditable():
 
 def test_project_metadata_does_not_define_a_second_runtime_resolution():
     project = tomllib.loads(text("pyproject.toml"))
-    assert project["project"]["requires-python"] == CONTRACT["python"]["supported"]
+    assert project["project"]["requires-python"] == ">=3.11.6,<3.12"
     assert project["project"]["dependencies"] == []
     assert (ROOT / "scripts/health_pipeline/requirements.lock.txt").is_file()

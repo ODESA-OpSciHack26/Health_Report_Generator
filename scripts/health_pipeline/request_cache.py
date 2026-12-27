@@ -19,7 +19,6 @@ ENTRY = 'cache_entry.json'
 TOOLCHAIN_FILES = [
     'workflow/toolchain.json',
     'workflow/config.schema.json',
-    'workflow/r-packages.tsv',
     'scripts/health_pipeline/requirements.lock.txt',
     'Dockerfile.report',
 ]
@@ -39,9 +38,9 @@ def code_files(root=ROOT):
         parts = p.relative_to(base).parts
         if not p.is_file() or parts[0] in IGNORED_TOP or '__pycache__' in parts:
             continue
-        if parts[0] == 'templates' or p.suffix in {'.py', '.qmd'}:
+        if parts[0] in ('templates','vendor') or p.suffix in {'.py', '.qmd'}:
             found.append(p)
-    return found
+    return found + [p for p in (Path(root)/"blocks").rglob("*") if p.suffix in (".md",".py")]
 
 
 def request_key(request_path, manifest_path, root=ROOT):

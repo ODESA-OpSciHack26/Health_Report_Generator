@@ -40,6 +40,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT / "scripts" / "health_pipeline"))
 
+import block_engine
 import composer_workspace as workbench  # noqa: E402
 import composer_library as library  # noqa: E402
 import neutral_describe as neutral
@@ -66,11 +67,10 @@ COLLECTION_EMPTY_MESSAGE = ("Select at least one disease, or turn off "
 REUSE_VERSION = 1
 REUSE_FILES = ("scripts/health_pipeline/publish.py",
                "scripts/health_pipeline/source_identity.py",
-               "scripts/health_pipeline/report_shared.qmd",
-               "scripts/health_pipeline/templates/report_helpers.R",
-               "scripts/health_pipeline/templates/audience_reports.R",
-               "scripts/health_pipeline/templates/methods.qmd",
-               "scripts/health_pipeline/templates/dashboard.css")
+               "scripts/health_pipeline/block_engine.py",
+               "scripts/health_pipeline/templates/document.html",
+               "scripts/health_pipeline/vendor/echarts.min.js",
+               *(str(p.relative_to(ROOT)) for p in sorted((ROOT/"blocks").rglob("*")) if p.suffix in (".md",".py")))
 # Only these composition options are exposed on the website. reference-comparison.topic is
 # deliberately absent: it selects a different saved result and changes analytical identities.
 SITE_OPTIONS = {
@@ -351,8 +351,7 @@ class Site:
             self._environment = {
                 "files": files,
                 "software": {"python": platform.python_version(),
-                             "quarto": self._tool_version([self.quarto, "--version"]),
-                             "R": self._tool_version(["Rscript", "--version"])},
+                             "renderer": "block-markdown/3"},
                 "workflow_config_sha256": (workbench.file_digest(workflow)
                                            if workflow and Path(workflow).is_file() else None),
             }
@@ -1473,8 +1472,7 @@ class Site:
             if self._csv_environment_cache is not None:
                 return self._csv_environment_cache
             software = {"python": platform.python_version(),
-                        "quarto": self._tool_version([self.quarto, "--version"]),
-                        "R": self._tool_version(["Rscript", "--version"])}
+                        "renderer": "block-markdown/3"}
             workflow = (workbench.file_digest(self.workflow_config)
                         if self.workflow_config and Path(self.workflow_config).is_file()
                         else None)
@@ -3148,11 +3146,27 @@ class Handler(BaseHTTPRequestHandler):
                         return self._send(HTTPStatus.FOUND, b"", "text/html; charset=utf-8",
                                           {"Location": "/", "Set-Cookie": cookie})
                     return self._deny()
-                return self._static("index.html")
+                return self._static("builder.html")
             if not self._authorised():
                 raise SiteError(HTTPStatus.UNAUTHORIZED, "Access token required.",
                                 code="unauthorised")
-            if path in ("/app.css", "/app.js"):
+            if path == "/advanced":
+                return self._static("index.html")
+            if path == "/api/blocks":
+                try:
+                    catalog = block_engine.catalogue(self.site.inputs_root)
+                except (ValueError, KeyError, TypeError) as exc:
+                    raise SiteError(HTTPStatus.BAD_REQUEST, f"Block library: {exc}") from exc
+                return self._json(HTTPStatus.OK, catalog)
+            match = re.fullmatch(r"/exports/([0-9a-f]{32})/(report.html|methods.html|provenance.json|recipe.json|report.pdf|methods.pdf|package.zip|data/[a-z_]+[.](?:csv|json))",path)
+            if match:
+                import mimetypes
+                target=self.site.work_root/"exports"/match[1]/match[2]
+                if not target.is_file():
+                    raise SiteError(HTTPStatus.NOT_FOUND,"Export unavailable.")
+                return self._send(HTTPStatus.OK,target.read_bytes(),mimetypes.guess_type(target)[0] or "application/octet-stream",
+                                  {"Content-Security-Policy":"frame-ancestors 'self'"})
+            if path in ("/app.css","/app.js","/builder.css","/builder.js"):
                 return self._static(path.lstrip("/"))
             if path == "/api/presets":
                 return self._json(HTTPStatus.OK, {"presets": self.site.presets()})
@@ -3212,6 +3226,23 @@ class Handler(BaseHTTPRequestHandler):
                 capture = self.site.csv_capture(body, filename)
                 return self._json(HTTPStatus.OK, {"capture": capture.as_public()})
             payload = self._body()
+            if path == "/api/assemble":
+                self._check_mutation("assemble",payload,{"recipe","preview"})
+                import cli
+                import shutil
+                identifier=uuid.uuid4().hex
+                directory=self.site.work_root/"exports"/identifier
+                preview=payload.get("preview") is True
+                try:
+                    cli.render(self.site.inputs_root,self.site.data_root,payload["recipe"],directory,
+                               ("html",) if preview else ("html","pdf"))
+                    if not preview:
+                        archive=shutil.make_archive(str(directory),"zip",directory)
+                        Path(archive).rename(directory/"package.zip")
+                except (TypeError,ValueError,KeyError,IndexError,AttributeError) as exc:
+                    shutil.rmtree(directory,ignore_errors=True)
+                    raise SiteError(HTTPStatus.BAD_REQUEST,str(exc)) from exc
+                return self._json(HTTPStatus.OK,{"url":f"/exports/{identifier}/"})
             if path == "/api/reuse":
                 self._check_mutation("reuse", payload, {"preset", "job_id", "context"})
                 if payload.get("preset") == CUSTOM:
@@ -3352,7 +3383,7 @@ def main(argv=None):
                         default=os.environ.get("COMPOSER_WORKFLOW_CONFIG",
                                                str(ROOT / "workflow" / "config.yaml")))
     args = parser.parse_args(argv)
-    if args.host not in ("127.0.0.1", "localhost"):
+    if args.host not in ("127.0.0.1", "localhost") and not (args.host=="0.0.0.0" and os.getenv("COMPOSER_CONTAINER")=="1"):
         raise SystemExit("This service only binds to loopback.")
     site = Site(args.work_root, args.inputs_root, args.data_root, args.recipes_root,
                 args.workflow_config)

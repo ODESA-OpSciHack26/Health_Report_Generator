@@ -1,6 +1,6 @@
 [project]
 name = "health-report-generator"
-version = "0.1.0"
+version = "3.0.0.dev0"
 requires-python = ">=3.11.6,<3.12"
 dependencies = []
 
@@ -16,5 +16,5 @@ select = ["E9", "F"]
 # Collect maintained tests, not generated acceptance/donor clones.
 testpaths = ["tests"]
 markers = [
-    "report_runtime: requires the real Quarto/R report runtime and external executables",
+    "report_runtime: requires end-to-end report dependencies",
 ]

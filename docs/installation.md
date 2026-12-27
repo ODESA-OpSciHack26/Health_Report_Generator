@@ -1,105 +1,24 @@
-# Installation and setup
+# Installation
 
-Run every command from the repository root, which contains `Snakefile`. The authoritative version
-policy is `workflow/toolchain.json`: Python 3.11.6, R 4.3.2, Quarto 1.3.353, uv 0.8.14 and
-checksum-pinned TinyTeX 2026.10.
+## Docker
 
-## Recommended: Docker Compose
+Use Linux/amd64, Docker with BuildKit and Compose v2. For rootless Docker, run `docker info --format '{{json .SecurityOptions}}'` as your normal account and check for rootless. Follow the [Docker rootless setup](https://docs.docker.com/engine/security/rootless/) if needed. Do not run the application with sudo.
 
-Prerequisites: Docker with a reachable daemon, Docker Compose, and a Linux/amd64 host or emulation.
-Native Windows and other architectures have not been validated.
+Run `docker compose build report` from the checkout. Follow the [README](../README.md) to start the application. The runtime is UID/GID 10001, with a read-only root filesystem, no extra capabilities, a temporary /tmp and a named results volume. The port is published on loopback only. Never expose this single-user application to an untrusted network.
 
-```sh
-export LOCAL_UID="$(id -u)"
-export LOCAL_GID="$(id -g)"
-docker compose build report
-docker compose run --rm report snakemake --cores 2
-```
+## Native development
 
-`docker compose build` downloads software and restores pinned R packages; report generation itself
-reads `data/reference/` and needs no network access. `Dockerfile.report` is the only supported
-image.
-
-The Compose file also defines `sync`, which runs the separate data-acquisition step
-(`src/sync_idd_exports.py`). It is not part of report generation:
+Use Python 3.11 (at least 3.11.6). On Debian install libpangoft2-1.0-0, libharfbuzz-subset0 and fonts-dejavu-core. The runtime contract is workflow/toolchain.json.
 
 ```sh
-docker compose run --rm sync
+python3.11 -m venv .venv
+. .venv/bin/activate
+pip install --require-hashes -r scripts/health_pipeline/requirements.lock.txt
+python scripts/health_pipeline/cli.py serve
 ```
 
-Partial targets are available when you do not need a complete release:
+The native token file is results/workbench/sessions/access-token.txt. Append its contents as the token query parameter to the local URL. Use a private directory on a single-user machine.
 
-```sh
-docker compose run --rm report snakemake tables --cores 2
-docker compose run --rm report snakemake html --cores 2
-docker compose run --rm report snakemake pdf --cores 2
-docker compose run --rm report snakemake shiny --cores 2
-```
+## Storage
 
-A partial target does not establish that a complete release works.
-
-## Alternative: native environment
-
-Use a dedicated pipeline environment with the production lock. Do not substitute project metadata
-or a historical UI environment for it.
-
-```sh
-uv venv --python 3.11.6 .venv-pipeline
-uv pip install --python .venv-pipeline/bin/python \
-  -r scripts/health_pipeline/requirements.lock.txt
-Rscript workflow/restore_r.R
-```
-
-Quarto and a TeX distribution are still required for PDF output. Install the declared Quarto
-version, and inspect `scripts/ci/install_tinytex.sh` before running it — it replaces
-`$HOME/.TinyTeX`:
-
-```sh
-bash scripts/ci/install_tinytex.sh 2026.10
-export PATH="$HOME/.TinyTeX/bin/x86_64-linux:$PATH"
-.venv-pipeline/bin/python -m snakemake --cores 2
-```
-
-The installer verifies the archive digest and required KOMA-Script class. Quarto's automatic TeX
-package installation is disabled in the template.
-
-## One-command wrapper
-
-In the configured native environment:
-
-```sh
-bash scripts/health_pipeline/run_all.sh            # data/reference -> results
-bash scripts/health_pipeline/run_all.sh data/reference out
-```
-
-The first argument overrides `data_root`, the second overrides `out`; `CORES` defaults to 2 and
-`QUARTO` overrides the renderer path.
-
-## Local composer
-
-The composer is a separate local web application and needs the same Python dependencies, R
-libraries and Quarto:
-
-```sh
-.venv-pipeline/bin/python -m snakemake tables --cores 2
-.venv-pipeline/bin/python src/composer_site.py \
-  --work-root "$HOME/.local/state/health-report-composer" \
-  --inputs-root results/reports --data-root data/reference
-```
-
-See [composer](composer.md) for the access-token flow, input layout and limitations.
-
-## Checking the installation
-
-```sh
-docker compose run --rm report python -m pytest -q --strict-markers -m "not report_runtime"
-docker compose run --rm report snakemake --dry-run --cores 1
-```
-
-The full suite, including report-runtime and presentation tests, needs the report image:
-
-```sh
-docker compose run --rm report python -m pytest -q
-```
-
-If setup fails, see [troubleshooting](troubleshooting.md).
+Use inputs/ for mapped input folders and recipes, and custom-blocks/ for local Markdown. These are mounted read-only. The checked-in example is shared, but extra files are ignored by Git. Do not commit sensitive inputs. Stopping the service does not delete its volume; a volume removal would also destroy saved work.

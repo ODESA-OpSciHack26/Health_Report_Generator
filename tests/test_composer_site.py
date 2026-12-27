@@ -218,7 +218,7 @@ def draft_path(site, audience="researcher"):
 
 def test_frontend_keeps_the_four_cards_and_the_advanced_height_control(web):
     _, host = web
-    status, content_type, body = call(host, "GET", "/")
+    status, content_type, body = call(host, "GET", "/advanced")
     assert status == 200 and content_type.startswith("text/html")
     assert b'id="presets"' in body and b'role="radiogroup"' in body
     assert b"Generate preview" in body and b"Reset to default" in body

@@ -3,7 +3,6 @@ import argparse
 import csv
 import hashlib
 import math
-import os
 import json
 import shutil
 import subprocess
@@ -39,7 +38,8 @@ except ImportError:   # pragma: no cover - the neutral modules are co-located
     neutral_describe = None
 HERE=Path(__file__).resolve().parent
 PROJECT=HERE.parents[1]
-TEMPLATE='report_shared.qmd'
+TEMPLATE='templates/document.html'
+import block_engine as engine
 PROVENANCE_SCHEMA='health-report-provenance/1.0'
 PREVIEW_NOTICE='Preview — not an accepted publication.'
 FILTER_KEYS=['period_type','years','reference_year','index_base_year','geography','measures_preferred','compare_by',
@@ -57,9 +57,6 @@ def package(bundle,dest):
     dest.mkdir(parents=True,exist_ok=True)
     for n in [*m['files'],'bundle.json']:
         shutil.copyfile(bundle/n,dest/n)
-    shutil.copyfile(HERE/TEMPLATE,dest/'report.qmd')
-    for n in ['report_helpers.R','audience_reports.R','tabular_report.R','tabular_charts.R','app.R','dashboard.css','methods.qmd']:
-        shutil.copyfile(HERE/'templates'/n,dest/n)
     write_json(dest/'package.json',{'schema_version':'2.0','files':{p.name:digest(p) for p in sorted(dest.iterdir()) if p.is_file() and p.name!='package.json'}})
 
 # Evidence published beside the report. The shared template links these as data/<name>,
@@ -201,7 +198,7 @@ def build_provenance(bundle,fmt,quarto='quarto',data_root=None,workflow_config=N
         'rendered_at_utc':datetime.now(timezone.utc).isoformat(timespec='seconds'),
         'output':{'format':fmt,'documents':[f'report.{fmt}',f'methods.{fmt}'],
                   'shared_template':f'scripts/health_pipeline/{TEMPLATE}','shared_template_sha256':digest(HERE/TEMPLATE),
-                  'presentation_helpers_sha256':{n:digest(HERE/'templates'/n) for n in ['report_helpers.R','audience_reports.R','tabular_report.R','tabular_charts.R','methods.qmd','dashboard.css']}},
+                  'presentation_helpers_sha256':{'engine':digest(HERE/'block_engine.py'),'charts':digest(HERE/'vendor/echarts.min.js')}},
         'stakeholder':{'id':cfg['id'],'title':cfg['title'],'question':cfg['question'],'presentation':cfg.get('presentation'),
                        'outputs':cfg['outputs'],'parameters_sha256':digest(bundle/'stakeholder.json')},
         'filters':{k:cfg[k] for k in FILTER_KEYS if k in cfg},
@@ -218,14 +215,11 @@ def build_provenance(bundle,fmt,quarto='quarto',data_root=None,workflow_config=N
         'analysis_bundle':{'schema_version':m['schema_version'],'files':m['files']},
         'quality_checks':checks.status.value_counts().sort_index().to_dict(),
         'software':{'python':platform.python_version(),'platform':platform.platform(),
-                    'python_packages':{n:_version(n) for n in ['pandas','numpy','pyarrow','jsonschema','snakemake']},
-                    'quarto':_command([quarto,'--version']),'R':(_command(['Rscript','--version']) or '').splitlines()[-1:] or None,
+                    'python_packages':{n:_version(n) for n in ['pandas','numpy','pyarrow','jsonschema','jinja2','weasyprint','markdown-it-py']},
                     'toolchain_contract':'workflow/toolchain.json','toolchain_contract_sha256':digest(toolchain) if toolchain.is_file() else None,
-                    'r_lockfile_sha256':digest(PROJECT/'renv.lock') if (PROJECT/'renv.lock').is_file() else None,
                     'python_lockfile_sha256':digest(HERE/'requirements.lock.txt')},
         'code':code,
     }
-    if record['software']['R']: record['software']['R']=record['software']['R'][0]
     if extra: record['request']=extra
     # A preview is a real render of a saved recipe, produced for inspection only. The marker is
     # render metadata outside every analytical/rows/instance identity, and it is absent unless a
@@ -327,12 +321,12 @@ def build_block(bundle,results_root,project_root,instance_id='block-reference-co
             'implementation':{
                 'analysis':{'file':'scripts/health_pipeline/analyse.py',
                             'sha256':digest(PROJECT/'scripts/health_pipeline/analyse.py')},
-                'presentation':{'file':'scripts/health_pipeline/templates/report_helpers.R',
-                                'sha256':digest(PROJECT/'scripts/health_pipeline/templates/report_helpers.R')},
+                'presentation':{'file':'scripts/health_pipeline/block_engine.py',
+                                'sha256':digest(PROJECT/'scripts/health_pipeline/block_engine.py')},
                 'contracts':_code_reference('scripts/health_pipeline/composer_contracts.py'),
                 'binding':_code_reference('scripts/health_pipeline/publish.py'),
                 'schema':_code_reference('scripts/health_pipeline/config/composer/component-contract/1.json')},
-            'reproduction':{'entry_point':'snakemake --cores 2',
+            'reproduction':{'entry_point':'python scripts/health_pipeline/cli.py generate --all',
                             'snapshot_id':loaded.snapshot['snapshot_id']}}
         checked=contracts.check_block(instance,evidence,loaded,
                                       project_root=project_root,results_root=results_root)
@@ -473,8 +467,8 @@ def build_series_block(bundle,project_root,instance_id,topic,measure,years=None,
             'implementation':{
                 'analysis':{'file':'scripts/health_pipeline/analyse.py',
                             'sha256':digest(PROJECT/'scripts/health_pipeline/analyse.py')},
-                'presentation':{'file':'scripts/health_pipeline/templates/report_helpers.R',
-                                'sha256':digest(PROJECT/'scripts/health_pipeline/templates/report_helpers.R')},
+                'presentation':{'file':'scripts/health_pipeline/block_engine.py',
+                                'sha256':digest(PROJECT/'scripts/health_pipeline/block_engine.py')},
                 # Files that actually build, validate and render this block, in the same
                 # code-reference shape. Additive: identities never hash implementation.
                 'contracts':_code_reference('scripts/health_pipeline/composer_contracts.py'),
@@ -500,7 +494,7 @@ def build_series_block(bundle,project_root,instance_id,topic,measure,years=None,
             'snapshot':{'snapshot_id':loaded.snapshot['snapshot_id'],
                         'snapshot_path':loaded.snapshot.get('snapshot_path')},
             'implementation':document['implementation'],
-            'reproduction':{'entry_point':'snakemake --cores 2',
+            'reproduction':{'entry_point':'python scripts/health_pipeline/cli.py generate --all',
                             'snapshot_id':loaded.snapshot['snapshot_id']}}
 
 COLLECTION_CONTRACT='health-report/series-collection/1'
@@ -635,7 +629,7 @@ def build_series_collection(bundle,project_root,instance_id,topics,measure,years
             'snapshot':{'snapshot_id':loaded.snapshot['snapshot_id'],
                         'snapshot_path':loaded.snapshot.get('snapshot_path')},
             'implementation':dict(members[0].get('implementation') or {}),
-            'reproduction':{'entry_point':'snakemake --cores 2',
+            'reproduction':{'entry_point':'python scripts/health_pipeline/cli.py generate --all',
                             'snapshot_id':loaded.snapshot['snapshot_id']}}
     except contracts.ContractError as exc:
         return {'status':'failed','instance_id':instance_id,
@@ -660,7 +654,7 @@ def _scope_token(scope, contracts):
 
 def _composite_implementation():
     """Same code-reference shape as the series block; no new provenance container."""
-    return {'presentation': _code_reference('scripts/health_pipeline/templates/report_helpers.R'),
+    return {'presentation': _code_reference('scripts/health_pipeline/block_engine.py'),
             'contracts': _code_reference('scripts/health_pipeline/composer_contracts.py'),
             'binding': _code_reference('scripts/health_pipeline/publish.py'),
             'schema': _code_reference(SERIES_SCHEMA)}
@@ -1409,10 +1403,6 @@ def _neutral_package(bundle, dest):
         source = bundle / name
         if source.is_file():
             shutil.copyfile(source, dest / name)
-    shutil.copyfile(HERE / TEMPLATE, dest / "report.qmd")
-    for name in ("report_helpers.R", "audience_reports.R", "tabular_report.R",
-                 "tabular_charts.R", "app.R", "dashboard.css", "methods.qmd"):
-        shutil.copyfile(HERE / "templates" / name, dest / name)
     write_json(dest / "package.json", {
         "schema_version": "3.0-neutral",
         "notice": "Retained neutral analysis package; the original file is not included.",
@@ -1434,30 +1424,6 @@ def _write_selected_records(bundle, prepared, destination):
                              row.get('period') or '',
                              '' if row.get('value') is None else row['value']])
     return destination
-
-
-def _neutral_quarto_command(document, fmt, tmp, provenance, composition):
-    """The quarto invocation shared by report and methods for a neutral render."""
-    command = ["quarto", "render", f"{document}.qmd", "--to", fmt]
-    if document == "methods":
-        command += ["-P", "download_prefix:data/"]
-        command += ["-P", "html_only:true", "-M", "format-links:false"]
-    if document == "report" and provenance is not None:
-        command += ["-P", f"evidence_file:{Path(tmp) / 'provenance.json'}"]
-    if document == "report" and composition is not None:
-        command += ["-P", f"block_recipe:{Path(composition).resolve()}"]
-    if document == "methods" and composition is not None:
-        # Methods states the disclosure policy and evidence scope, so it reads the same
-        # frozen recipe the report was rendered from.
-        command += ["-P", f"block_recipe:{Path(composition).resolve()}"]
-    command += ["-P", "input_kind:neutral",
-                "-P", ("doc_title:Supplied dataset | Methods & sources"
-                       if document == "methods" else
-                       "doc_title:Supplied dataset | Findings"),
-                "-P", f"data_dir:{tmp}"]
-    if fmt == "html":
-        command += ["-M", "format-links:false"]
-    return command
 
 
 def render(bundle, output, fmt, quarto="quarto", provenance=None, provenance_out=None,
@@ -1544,27 +1510,22 @@ def render(bundle, output, fmt, quarto="quarto", provenance=None, provenance_out
             else:
                 provenance['blocks']=[build_block(bundle,Path(bundle).parents[2],PROJECT)]
             write_json(Path(tmp)/'provenance.json',provenance)
-        env = os.environ.copy()
-        project = HERE.parents[1]
-        env['HEALTH_REPORT_PROJECT'] = str(project)
-        env['R_PROFILE_USER'] = str(project / '.Rprofile')
-        for document in ['report','methods']:
-            command = [quarto,'render',f'{document}.qmd','--to',fmt]
-            if document == 'methods':
-                command += ['-P', 'download_prefix:data/']
-                command += ['-P', 'composed_report:' + ('true' if composition is not None else 'false')]
-                if composition is not None and fmt == 'html':
-                    # No PDF is generated beside this HTML-only package; do not offer one.
-                    command += ['-P', 'html_only:true', '-M', 'format-links:false']
-            if document == 'report' and provenance is not None:
-                # Explicit absolute path: no working-directory lookup in the template.
-                command += ['-P', f'evidence_file:{Path(tmp) / "provenance.json"}']
-            if document == 'report' and composition is not None:
-                command += ['-P', f'block_recipe:{Path(composition).resolve()}']
-                if fmt == 'html':
-                    # The composed report is HTML-only: suppress Quarto's alternate-format offer.
-                    command += ['-M', 'format-links:false']
-            subprocess.run(command,cwd=tmp,check=True,env=env)
+        if provenance is None:
+            provenance=build_provenance(bundle,fmt)
+        source_identity.assert_unchanged(((provenance.get("code") or {}).get("source_identity")),PROJECT)
+        provenance.setdefault("stakeholder",json.loads((Path(bundle)/"stakeholder.json").read_text()))
+        if not recipe:
+            audience=provenance["stakeholder"]["id"]
+            recipe=engine.preset(audience) if audience in engine.AUDIENCES else {"audience":audience,"blocks":[{"block":n,"instance_id":n} for n in ("intro","monitoring-overview","limitations","reproduction")]}
+        if recipe.get("contract")==COMPOSITION_CONTRACT_V2:
+            for record in provenance.get("blocks",[]):
+                if record.get("status")!="verified":
+                    if provenance_out:write_json(provenance_out,provenance)
+                    label={"reference-comparison":"explicit reference","series-trend":"series",
+                           "series-collection":"series collection"}.get(record["component"]["type"],"saved-record")
+                    raise ValueError(f"Composed report has failed {label} binding(s): {record['instance_id']}: {record.get('code')} {record.get('detail')}")
+        sections=engine.assemble(Path(bundle),recipe,provenance,checked=True)
+        engine.documents(tmp,fmt,sections,provenance)
         # The declared execution inputs must still hash to the recorded digest. A change
         # during the render fails the publication instead of producing a mislabelled package.
         source_identity.assert_unchanged(
@@ -1572,8 +1533,9 @@ def render(bundle, output, fmt, quarto="quarto", provenance=None, provenance_out
         # Publish the pair only after both have rendered successfully.
         shutil.copyfile(Path(tmp)/f'report.{fmt}',output)
         shutil.copyfile(Path(tmp)/f'methods.{fmt}',output.parent/f'methods.{fmt}')
-        if provenance is not None and provenance_out is not None:
-            write_json(provenance_out,provenance)
+        if provenance is not None:
+            write_json(output.parent/"provenance.json" if fmt=="html" else output.parent/"provenance.pdf.json",provenance)
+            if provenance_out is not None: write_json(provenance_out,provenance)
         if fmt=='html':
             # The shared template links evidence as data/<name>; publish the exact saved
             # artifacts and verify the final folder, not the temporary render workspace.
@@ -1588,7 +1550,7 @@ def render(bundle, output, fmt, quarto="quarto", provenance=None, provenance_out
                     'rendering_command':'python scripts/health_pipeline/publish.py html --bundle <published-saved-bundle>/data --output <output-dir>/report.html --provenance <output-dir>/provenance.json --composition <package>/reproduction/composition.json --data-root <original-snapshot-root>/snapshots/<snapshot-id> --workflow-config <retained-checkout>/workflow/config.yaml',
                     'placeholder_note':'Angle-bracketed values are required inputs to supply; they are not contained in this package.',
                     'required_inputs':['retained source checkout','published saved bundle (data/ files listed in bundle.json)','original snapshot root containing snapshots/<snapshot-id>','writable output directory'],
-                    'original_analysis':{'retained_instructions':['README.md','docs/installation.md','Snakefile in the retained checkout'],'workflow_config':'workflow/config.yaml'},
+                    'original_analysis':{'retained_instructions':['README.md','docs/installation.md','Python CLI in the retained checkout'],'workflow_config':'workflow/config.yaml'},
                     'integrity_example':'verify data/ digests against bundle.json; inspection only, not production replay',
                     'recipe_file':'reproduction/composition.json',
                     'recipe_sha256':digest(composition),
@@ -1601,30 +1563,7 @@ def render(bundle, output, fmt, quarto="quarto", provenance=None, provenance_out
                     'source_state_status':source_state['state'],
                     'source_availability':source_state['availability']})
             validate_published_evidence(output.parent)
-        if recipe is not None and provenance is not None and recipe.get('contract')==COMPOSITION_CONTRACT_V2:
-            failed=[r for r in provenance.get('blocks',[]) if r.get('status')!='verified']
-            if failed:
-                detail=lambda items: '; '.join(
-                    f"{r.get('instance_id')}: {r.get('code','failed')} {r.get('detail','')}".strip()
-                    for r in items)
-                references=[r for r in failed if (r.get('component') or {}).get('type')=='reference-comparison']
-                series=[r for r in failed if (r.get('component') or {}).get('type')=='series-trend']
-                collections=[r for r in failed
-                             if (r.get('component') or {}).get('type')=='series-collection']
-                if references:
-                    raise ValueError('Composed report has failed explicit reference binding(s): '
-                                     + detail(references))
-                if series:
-                    raise ValueError('Composed report has failed series binding(s): ' + detail(series))
-                if collections:
-                    raise ValueError('Composed report has failed series collection binding(s): '
-                                     + detail(collections))
-                composites=[r for r in failed
-                            if (r.get('component') or {}).get('type') in COMPOSITE_BLOCKS]
-                if composites:
-                    raise ValueError('Composed report has failed saved-record binding(s): '
-                                     + detail(composites))
-                raise ValueError('Composed report has failed block binding(s): ' + detail(failed))
+
 
 BATCH_AUDIENCES=('researcher','health_institution','public')
 
@@ -1687,13 +1626,11 @@ def _render_neutral(bundle, output, fmt, quarto='quarto', provenance=None,
                 provenance['disclosure'] = neutral_disclosure_record(
                     disclosure, analysis, prepared, recipe)
             write_json(Path(tmp) / 'provenance.json', provenance)
-        env = os.environ.copy()
-        project = HERE.parents[1]
-        env['HEALTH_REPORT_PROJECT'] = str(project)
-        env['R_PROFILE_USER'] = str(project / '.Rprofile')
-        for document in ('report', 'methods'):
-            command = _neutral_quarto_command(document, fmt, tmp, provenance, composition)
-            subprocess.run(command, cwd=tmp, check=True, env=env)
+        if not recipe or provenance is None:
+            raise ValueError("A confirmed CSV recipe and disclosure record are required")
+        selected=analysis if (disclosure or {}).get("permit_values") else neutral_restricted_analysis(analysis)
+        sections=engine.assemble(bundle,recipe,provenance,selected,checked=True)
+        engine.documents(tmp,fmt,sections,provenance)
         source_identity.assert_unchanged(
             ((provenance or {}).get('code') or {}).get('source_identity'), PROJECT)
         shutil.copyfile(Path(tmp) / f'report.{fmt}', output)

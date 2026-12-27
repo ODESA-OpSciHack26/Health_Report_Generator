@@ -8,9 +8,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'scripts/health_pipeline'))
 from tabular_prepare import prepare_payload  # noqa: E402
 from tabular_describe import describe, normalize_report_options  # noqa: E402
-from test_tabular_render import fake_quarto as _fake_quarto  # noqa: E402
+from test_tabular_render import rendered as _rendered  # noqa: E402
 
-fake_quarto = _fake_quarto
+rendered = _rendered
 
 
 def prepare(text):
@@ -75,7 +75,7 @@ def test_no_implicit_comparisons_and_all_categories_retained():
     assert result['chart_categories']==['A']
 
 
-def test_rehashed_false_analysis_is_rejected(tmp_path, fake_quarto):
+def test_rehashed_false_analysis_is_rejected(tmp_path, rendered):
     import json
     import tabular_render as renderer
     from tabular_bundle import publish_prepared_bundle

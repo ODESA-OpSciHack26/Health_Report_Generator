@@ -1,9 +1,4 @@
-"""Opt-in verified tabular HTML reports from the canonical shared QMD.
-
-Reports are rendered by the R/Quarto path only. Artifacts produced by the retired
-Python pilot renderer (schema ``health-report/tabular-render/2``) can still be
-integrity-verified offline; their source cannot be verified from this checkout.
-"""
+"""Offline HTML reports for mapped tables, with independent bundle verification."""
 from __future__ import annotations
 
 import argparse
@@ -19,16 +14,16 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+import block_engine as engine
 import tabular_bundle as bundles
 from tabular_describe import describe, normalize_report_options
 
 HERE = Path(__file__).resolve().parent
 PROJECT = HERE.parents[1]
 AUDIENCES = ("researcher", "health_institution", "public")
-SCHEMA = "health-report/tabular-render/1"
+SCHEMA = "health-report/tabular-render/3"
 SCHEMA_V2 = "health-report/tabular-render/2"
 EMBED = re.compile(r'<script type="application/json" id="report-provenance">(.*?)</script>', re.S)
-HELPERS = ("report_helpers.R", "audience_reports.R", "tabular_report.R", "tabular_charts.R", "dashboard.css")
 
 
 def _hash(path):
@@ -36,9 +31,9 @@ def _hash(path):
 
 
 def _sources():
-    paths = [HERE / "report_shared.qmd", Path(__file__),
+    paths = [HERE / "templates/document.html", Path(__file__),
              HERE / "tabular_bundle.py", HERE / "tabular_prepare.py", HERE / "tabular_input.py", HERE / "tabular_run.py", HERE / "tabular_describe.py"]
-    paths += [HERE / "templates" / name for name in HELPERS]
+    paths += [HERE / "block_engine.py",HERE/"vendor/echarts.min.js", *sorted((PROJECT/"blocks").rglob("*.md"))]
     paths += [HERE / "config/stakeholders" / f"{audience}.json" for audience in AUDIENCES]
     return {path.relative_to(PROJECT).as_posix(): _hash(path) for path in paths}
 
@@ -85,9 +80,9 @@ def _tool_version(command):
 
 def _record(prepared, snapshot, audience, profile, software, code):
     output = {"format": "html", "documents": ["report.html", "methods.html"]}
-    template_sha = code.get("scripts/health_pipeline/report_shared.qmd")
+    template_sha = code.get("scripts/health_pipeline/templates/document.html")
     if template_sha is not None:
-        output["shared_template"] = "scripts/health_pipeline/report_shared.qmd"
+        output["shared_template"] = "scripts/health_pipeline/templates/document.html"
         output["shared_template_sha256"] = template_sha
     return {"schema": SCHEMA,
             "rendered_at_utc": datetime.now(timezone.utc).isoformat(),
@@ -131,7 +126,14 @@ def _record(prepared, snapshot, audience, profile, software, code, report_option
     }
     record["effective_parameters"]["report"] = analysis["parameters"]
     record["limitations"][0] = "No cross-category totals or category-period pooling; descriptive comparisons are not causal or clinical conclusions."
+    _sections_v3(record,analysis)
     return record
+
+
+def _sections_v3(record,analysis):
+    audience=record["stakeholder"]["id"]
+    recipe={"audience":audience,"blocks":[{"block":k,"instance_id":k} for k in ("intro","descriptive","limitations","reproduction")]}
+    return engine.assemble(None,recipe,record,analysis)
 
 
 def _validate_identity_shape(identity):
@@ -224,7 +226,7 @@ def verify_tabular_reports(destination, *, verify_source=False):
         except (KeyError, TypeError) as exc:
             raise ValueError("Invalid render provenance.") from exc
         if version == SCHEMA:
-            if (set(software) != {"python", "quarto", "R"}
+            if (set(software) != {"python", "renderer"}
                     or software["python"] != platform.python_version()
                     or any(not isinstance(value, str) or not value for value in software.values())):
                 raise ValueError("Invalid recorded renderer software.")
@@ -260,14 +262,9 @@ def verify_tabular_reports(destination, *, verify_source=False):
 
 
 def render_tabular_reports(bundle, destination, *, quarto="quarto", report_options=None,
-                           renderer="r"):
-    """Verify before Quarto, stage all three audiences, then publish as one set.
-
-    The R/Quarto renderer is the only supported implementation. There is no fallback:
-    any other renderer value is rejected explicitly.
-    """
-    if renderer != "r":
-        raise ValueError(f"Unsupported tabular renderer: {renderer!r}; only 'r' is supported")
+                           renderer="python"):
+    if renderer != "python":
+        raise ValueError("Only Python rendering is supported")
     prepared = bundles.verify_prepared_bundle(bundle)
     report_options = normalize_report_options(report_options)
     destination = bundles._safe_path(destination)
@@ -277,9 +274,7 @@ def render_tabular_reports(bundle, destination, *, quarto="quarto", report_optio
         raise FileExistsError(str(destination))
     analysis = describe(prepared, report_options)
     profiles = {audience: _profile(audience) for audience in AUDIENCES}
-    software = {"python": platform.python_version(),
-                "quarto": _tool_version([quarto, "--version"]),
-                "R": _tool_version(["Rscript", "--version"])}
+    software = {"python": platform.python_version(),"renderer":"block-markdown/3"}
     code = _sources()
     stage = Path(tempfile.mkdtemp(prefix=f".{destination.name}.staging-", dir=destination.parent))
     try:
@@ -291,31 +286,8 @@ def render_tabular_reports(bundle, destination, *, quarto="quarto", report_optio
             folder.mkdir()
             record = _record(prepared, snapshot, audience, profile, software, code, report_options)
             (folder / "provenance.json").write_bytes(bundles._json_bytes(record))
-            with tempfile.TemporaryDirectory(prefix="health-tabular-render-") as work:
-                work = Path(work)
-                shutil.copyfile(HERE / "report_shared.qmd", work / "report.qmd")
-                for name in HELPERS:
-                    shutil.copyfile(HERE / "templates" / name, work / name)
-                (work / "provenance.json").write_bytes(bundles._json_bytes(record))
-                context = _context(prepared, profile, report_options)
-                context["audience"] = audience
-                (work / "tabular_context.json").write_bytes(bundles._json_bytes(context))
-                env = os.environ.copy()
-                env["HEALTH_REPORT_PROJECT"] = str(PROJECT)
-                env["R_PROFILE_USER"] = str(PROJECT / ".Rprofile")
-                for document in ("report", "methods"):
-                    parameters = {"data_dir": ".", "input_kind": "tabular",
-                                  "tabular_document": document}
-                    (work / "params.yml").write_bytes(bundles._json_bytes(parameters))
-                    subprocess.run([
-                        quarto, "render", "report.qmd", "--to", "html",
-                        "--execute-params", "params.yml", "--output", f"{document}.html",
-                        "-M", "title:" + report_options["title"] + " | " + profile["display_name"],
-                    ], cwd=work, env=env, check=True)
-                    result = work / f"{document}.html"
-                    if not result.is_file() or result.stat().st_size == 0:
-                        raise ValueError("Quarto returned without a nonempty document.")
-                    shutil.copyfile(result, folder / result.name)
+            sections=_sections_v3(record,analysis)
+            engine.documents(folder,"html",sections,record,report_options["title"]+" | "+profile["display_name"])
         names = sorted(path.relative_to(stage).as_posix()
                        for path in stage.rglob("*") if path.is_file())
         manifest = {"schema": SCHEMA, "artifacts": {
@@ -335,8 +307,8 @@ if __name__ == "__main__":
     parser.add_argument("--bundle", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--quarto", default="quarto")
-    parser.add_argument("--renderer", choices=("r",), default="r",
-                        help="Report renderer; only the R/Quarto path is supported")
+    parser.add_argument("--renderer", choices=("python",), default="python",
+                        help="Report renderer; Python blocks")
     arguments = parser.parse_args()
     render_tabular_reports(arguments.bundle, arguments.output, quarto=arguments.quarto,
                            renderer=arguments.renderer)

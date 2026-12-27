@@ -16,7 +16,7 @@ import requests
 
 API_ROOT = "https://api.idd.bag.admin.ch/api/v1/export/latest"
 CATALOG_URL = f"{API_ROOT}/files"
-DATA_ROOT = Path("data/reference")
+DATA_ROOT = Path(os.getenv("HEALTH_SYNC_ROOT", "data/reference"))
 DATASET_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 
 

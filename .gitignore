@@ -20,8 +20,11 @@ data/processed/
 outputs/
 .cache/
 
-# Marimo session snapshots
-/src/__marimo__/session/
+# Locally mounted research inputs and notes
+inputs/*
+!inputs/.gitkeep
+custom-blocks/*
+!custom-blocks/example.md
 
 # Local build environments and generated files
 .venv-pipeline/
