@@ -88,7 +88,13 @@ jobs:
           done
           docker info --format '{{json .SecurityOptions}}' | grep -q rootless || { tail -80 "$RUNNER_TEMP/daemon.log"; exit 1; }
           docker load -i "$RUNNER_TEMP/report.tar"
+          # The unprivileged runner cannot inspect the host's docker-default
+          # profile. Only this offline namespace omits the extra AppArmor layer.
+          # Native packaging jobs and the desktop service keep Docker's defaults.
           opts=(--rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:mode=1777 -v health-ci:/results)
+          if [[ ! -r /sys/kernel/security/apparmor/profiles ]]; then
+            opts+=(--security-opt apparmor=unconfined)
+          fi
           docker run "${opts[@]}" health-report:rootless generate --all
           docker run "${opts[@]}" health-report:rootless verify
 
