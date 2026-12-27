@@ -76,7 +76,9 @@ jobs:
           fi
           export XDG_RUNTIME_DIR="$(mktemp -d)"
           export DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock"
-          dockerd-rootless.sh --host="$DOCKER_HOST" >"$RUNNER_TEMP/daemon.log" 2>&1 &
+          # This test loads a local image and only runs with --network none.
+          # No bridge or host firewall management is needed in this namespace.
+          dockerd-rootless.sh --host="$DOCKER_HOST" --bridge=none --iptables=false --ip6tables=false >"$RUNNER_TEMP/daemon.log" 2>&1 &
           daemon=$!
           trap 'kill "$daemon" 2>/dev/null || true' EXIT
           for i in {1..45}; do
